@@ -12,6 +12,7 @@ a released version of this repo. The steps live here.
 | Workflow             | What it does                                    |
 | -------------------- | ----------------------------------------------- |
 | `claude-unblock.yml` | Starts a held build when its last blocker closes |
+| `claude-mention.yml` | Answers the owner's `@claude` on pull requests   |
 | `labels.yml`         | Creates or updates the factory's labels          |
 
 More are moving here one at a time.
@@ -70,6 +71,46 @@ jobs:
       issues: write
     uses: FutureProg/software-factory/.github/workflows/labels.yml@v1.1.0
 ```
+
+### @claude on pull requests
+
+In the project, `.github/workflows/claude-mention.yml`. Only the repository owner's comments
+start a run.
+
+```yaml
+name: Claude mention
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+concurrency:
+  group: claude-mention-${{ github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  claude:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    uses: FutureProg/software-factory/.github/workflows/claude-mention.yml@v1.2.0
+    with:
+      project: a short sentence about the project, without double quotes
+      node_version: "24"
+      check_commands: pnpm run check, pnpm test
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+`context_docs` names the files Claude reads first, and `allow_dependency_changes: true` lets it
+add or upgrade packages (it then needs `gh pr-artifact` rules in the project's `CLAUDE.md`).
+The project needs pnpm.
 
 ## Releasing
 
