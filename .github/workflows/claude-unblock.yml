@@ -1,14 +1,16 @@
-# Reusable version of "Claude unblock": starts a held build when its last blocker closes.
-# This is a test copy, used to find out whether claude-code-action runs inside a
-# reusable workflow that another repo calls.
+# Starts a held build when its last blocker closes.
+#
+# The caller keeps the triggers, the permissions and the secret. See the README for an example.
+# The build holds an issue that has open blockers and leaves a hidden note on it. This finds
+# those held issues and, once every blocker is completed, re-adds the `ready-for-agent` label.
+# It releases one issue per run, and only when no build is running, because GitHub drops all
+# but one waiting run of the build workflow.
+#
+# The caller's build workflow must be in .github/workflows/claude-build.yml.
 name: Claude unblock (reusable)
 on:
   workflow_call:
     inputs:
-      factory_ref:
-        description: Ref of this repo to take scripts from. Match the ref the caller uses.
-        type: string
-        required: true
       smoke_test:
         description: Run the Claude step with a harmless prompt, even when no issue is held.
         type: boolean
@@ -22,17 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Show what the called workflow can see
-        env:
-          JOB_CONTEXT: ${{ toJSON(job) }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-          WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: |
-          echo "github.workflow_ref=$WORKFLOW_REF"
-          echo "github.workflow_sha=$WORKFLOW_SHA"
-          echo "job context:"
-          echo "$JOB_CONTEXT" | jq .
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 1
@@ -41,7 +32,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: FutureProg/software-factory
-          ref: ${{ inputs.factory_ref }}
+          # The commit of this workflow, so the scripts always match the version the caller named.
+          ref: ${{ job.workflow_sha }}
           path: .factory
           fetch-depth: 1
 
