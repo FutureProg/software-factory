@@ -12,6 +12,7 @@ a released version of this repo. The steps live here.
 | Workflow             | What it does                                    |
 | -------------------- | ----------------------------------------------- |
 | `claude-unblock.yml` | Starts a held build when its last blocker closes |
+| `labels.yml`         | Creates or updates the factory's labels          |
 
 More are moving here one at a time.
 
@@ -49,6 +50,26 @@ jobs:
 
 Claude only runs when the caller file is on the project's default branch. From another branch
 the Claude step is skipped while the job stays green, so check that step, not just the job.
+
+### Labels
+
+In the project, `.github/workflows/labels.yml`. It syncs when the file changes on `main`, which
+includes moving to a new version, or when run by hand:
+
+```yaml
+name: Sync labels
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/labels.yml]
+
+jobs:
+  labels:
+    permissions:
+      issues: write
+    uses: FutureProg/software-factory/.github/workflows/labels.yml@v1.1.0
+```
 
 ## Releasing
 
