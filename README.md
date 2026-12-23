@@ -11,6 +11,7 @@ a released version of this repo. The steps live here.
 
 | Workflow             | What it does                                    |
 | -------------------- | ----------------------------------------------- |
+| `claude-build.yml`   | Turns a `ready-for-agent` issue into a pull request |
 | `claude-unblock.yml` | Starts a held build when its last blocker closes |
 | `claude-mention.yml` | Answers the owner's `@claude` on pull requests   |
 | `labels.yml`         | Creates or updates the factory's labels          |
@@ -111,6 +112,42 @@ jobs:
 `context_docs` names the files Claude reads first, and `allow_dependency_changes: true` lets it
 add or upgrade packages (it then needs `gh pr-artifact` rules in the project's `CLAUDE.md`).
 The project needs pnpm.
+
+### Build
+
+In the project, `.github/workflows/claude-build.yml`. Keep that file name and `name:`, because
+unblock looks for both.
+
+```yaml
+name: Claude build
+on:
+  issues:
+    types: [labeled]
+
+jobs:
+  build:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    uses: FutureProg/software-factory/.github/workflows/claude-build.yml@v1.3.0
+    with:
+      project: a short sentence about the project
+      node_version: "24"
+      check_commands: pnpm run check, pnpm test
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+Any issue the repository owner labels `ready-for-agent` is built, whoever wrote it. The label is
+the approval. If someone else edits the title or text afterwards, the build stops and asks the
+owner to remove and re-add the label. Claude builds from a saved copy of the issue, and reads
+only comments by the owner and the factory's bots.
+
+`context_docs`, `allow_dependency_changes` and `check_note` (anything about the checks Claude
+should know) are optional. The project needs pnpm and a pull request template.
 
 ## Releasing
 
