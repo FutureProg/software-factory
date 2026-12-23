@@ -1,0 +1,97 @@
+# Reusable version of "Claude unblock": starts a held build when its last blocker closes.
+# This is a test copy, used to find out whether claude-code-action runs inside a
+# reusable workflow that another repo calls.
+name: Claude unblock (reusable)
+on:
+  workflow_call:
+    inputs:
+      factory_ref:
+        description: Ref of this repo to take scripts from. Match the ref the caller uses.
+        type: string
+        required: true
+      smoke_test:
+        description: Run the Claude step with a harmless prompt, even when no issue is held.
+        type: boolean
+        default: false
+    secrets:
+      claude_code_oauth_token:
+        required: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Show what the called workflow can see
+        env:
+          JOB_CONTEXT: ${{ toJSON(job) }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          echo "github.workflow_ref=$WORKFLOW_REF"
+          echo "github.workflow_sha=$WORKFLOW_SHA"
+          echo "job context:"
+          echo "$JOB_CONTEXT" | jq .
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+
+      - name: Check out the factory scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: FutureProg/software-factory
+          ref: ${{ inputs.factory_ref }}
+          path: .factory
+          fetch-depth: 1
+
+      - name: Find a held issue that is unblocked
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          busy=$(( $(gh run list --repo "$REPO" --workflow claude-build.yml --status in_progress --json databaseId --jq length) \
+            + $(gh run list --repo "$REPO" --workflow claude-build.yml --status queued --json databaseId --jq length) ))
+          if [ "$busy" -gt 0 ]; then
+            echo "A build is running. The next run of this workflow will look again."
+            exit 0
+          fi
+          for n in $(gh issue list --repo "$REPO" --label ready-for-agent --state open --json number --jq '.[].number' | sort -n); do
+            last=$(gh api --paginate "repos/$REPO/issues/$n/comments" | jq -s 'add // []' | .factory/scripts/last-factory-marker.sh)
+            case "$last" in held-*) ;; *) continue ;; esac
+            state=$(gh api --paginate "repos/$REPO/issues/$n/dependencies/blocked_by" \
+              | jq -s 'add // []' | .factory/scripts/blockers-state.sh | sed -n 1p)
+            echo "#$n: held ($last), blockers $state"
+            if [ "$state" = "clear" ]; then
+              echo "issue=$n" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+
+      - name: Smoke test, Claude only
+        id: smoke
+        if: inputs.smoke_test
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.claude_code_oauth_token }}
+          prompt: |
+            Reply with the single word "done". Run no commands and change nothing.
+          claude_args: |
+            --model haiku
+            --max-turns 2
+
+      - name: Re-add the label as the Claude app
+        id: app
+        if: steps.pick.outputs.issue != ''
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.claude_code_oauth_token }}
+          prompt: |
+            Run these two commands, in this order, and then reply "done". Do nothing else.
+            1. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --remove-label ready-for-agent
+            2. gh issue edit ${{ steps.pick.outputs.issue }} --repo ${{ github.repository }} --add-label ready-for-agent
+          claude_args: |
+            --model haiku
+            --max-turns 6
+            --allowedTools "Bash(gh issue edit:*)"
