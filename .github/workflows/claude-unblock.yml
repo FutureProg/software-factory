@@ -95,3 +95,22 @@ jobs:
             --model haiku
             --max-turns 6
             --allowedTools "Bash(gh issue edit:*)"
+
+      - name: Leave a note on the issue
+        if: steps.pick.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ steps.pick.outputs.issue }}
+        run: |
+          labels=$(gh issue view "$ISSUE" --repo "$REPO" --json labels --jq '[.labels[].name] | join(",")')
+          case ",$labels," in
+            *,ready-for-agent,*) ;;
+            *)
+              echo "::error::The ready-for-agent label is missing from #$ISSUE after the swap. Add it back by hand."
+              exit 1
+              ;;
+          esac
+          # Posted with the Actions token, so it counts as this workflow's own note.
+          gh issue comment "$ISSUE" --repo "$REPO" \
+            --body $'<!-- factory:released -->\nAll blockers are done, so I\'ve started the build.'
