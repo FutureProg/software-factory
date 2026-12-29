@@ -12,6 +12,7 @@ a released version of this repo. The steps live here.
 | Workflow             | What it does                                    |
 | -------------------- | ----------------------------------------------- |
 | `claude-build.yml`   | Turns a `ready-for-agent` issue into a pull request |
+| `claude-review.yml`  | Sorts PRs into lanes, reviews, fixes and auto-merges |
 | `claude-unblock.yml` | Starts a held build when its last blocker closes |
 | `claude-mention.yml` | Answers the owner's `@claude` on pull requests   |
 | `labels.yml`         | Creates or updates the factory's labels          |
@@ -148,6 +149,56 @@ only comments by the owner and the factory's bots.
 
 `context_docs`, `allow_dependency_changes` and `check_note` (anything about the checks Claude
 should know) are optional. The project needs pnpm and a pull request template.
+
+### Review, fix rounds and auto-merge
+
+In the project, `.github/workflows/claude-review.yml`. Keep that file name.
+
+```yaml
+name: Claude code review
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, labeled, unlabeled]
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  # A push from Claude's fix job waits for the run that made it instead of cancelling it.
+  cancel-in-progress: ${{ github.actor != 'claude[bot]' }}
+
+jobs:
+  review:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    uses: FutureProg/software-factory/.github/workflows/claude-review.yml@v1.4.0
+    with:
+      project: a short sentence about the project
+      node_version: "24"
+      check_commands: pnpm run check, pnpm test
+    secrets:
+      claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+The project also keeps two lists under `.github/factory/`, one glob per line, where `*` also
+matches `/`:
+
+- `deep-paths`: paths that always need close review. Workflows, agent instructions, package
+  files and `.env` files are always included.
+- `low-risk-paths`: docs and tests, the only paths that can auto-merge.
+
+Both are read from the base branch, so a PR can't loosen the rules it's judged by. Until they're
+there, every PR is Deep review.
+
+A PR auto-merges only if it changes low-risk paths alone, is under 150 lines, comes from the
+owner or Claude's build, the review says "Looks good", and the base branch requires status
+checks. If it removes or renames a file that isn't Markdown, the review also has to say why
+that's safe.
+
+Optional inputs: `context_docs`, `owner_name`, `risky_areas`, `review_focus`,
+`after_merge_check`, `allow_dependency_changes` and `max_fix_rounds`.
 
 ## Releasing
 
