@@ -3,3 +3,7 @@ paths:
   .github/workflows/*.yml:
     ignore:
       - 'property "workflow_(sha|ref|repository|file_path)" is not defined'
+  .github/workflows/claude-review.yml:
+    ignore:
+      # Backticks inside single-quoted comment bodies are Markdown, not commands.
+      - 'SC2016:info'
